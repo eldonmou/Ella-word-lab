@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f7f8f3"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Ella’s Word Lab</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=1.1.0">
+</head>
+<body>
+<div class="shell">
+<aside class="rail">
+  <a class="brand" href="#today" aria-label="Ella's Word Lab home"><span class="mark">w<span>.</span></span><span>Ella’s<br><strong>Word Lab</strong></span></a>
+  <nav id="nav" aria-label="Main navigation">
+    <button data-nav="today"><span class="nav-icon">◉</span>Today</button>
+    <button data-nav="words"><span class="nav-icon">▤</span>My Words <span id="wordCount" class="nav-count"></span></button>
+    <button data-nav="progress"><span class="nav-icon">▥</span>Progress</button>
+    <button data-nav="settings"><span class="nav-icon">⚙</span>Settings</button>
+  </nav>
+  <div class="rail-foot"><span class="tiny-dot"></span><span id="connectionRail">Local workspace</span><small>Version 1.1</small></div>
+</aside>
+<div class="work">
+<header class="top"><a href="#today" class="mobile-brand"><span class="mark small">w<span>.</span></span>Ella’s Word Lab</a><div class="top-right"><span id="connection" class="connection"></span><button id="settingsButton" class="account" data-nav="settings">Settings</button></div></header>
+<div id="updateBanner" class="notice update" hidden><span>An app update is ready.</span><button data-action="reload">Reload app</button></div>
+<main id="main" tabindex="-1"><div class="loading">Opening your word lab…</div></main>
+<footer class="footer">Ella’s Word Lab · V1.1 <span id="saveIndicator" role="status">Loading…</span></footer>
+</div>
+</div>
+<dialog id="modal"><div id="modalBody"></div></dialog>
+<div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
+<input id="importFile" type="file" accept=".csv,.tsv,.txt,.xlsx" hidden>
+<input id="backupFile" type="file" accept=".json,application/json" hidden>
+<input id="photoFile" type="file" accept=".json,application/json" hidden>
+<script src="config.js"></script>
+<script src="core.js?v=1.1.0"></script><script src="storage.js?v=1.1.0"></script><script src="import.js?v=1.1.0"></script><script src="ai.js?v=1.1.0"></script><script src="theme.js?v=1.1.0"></script><script src="app.js?v=1.1.0"></script>
+</body></html>
