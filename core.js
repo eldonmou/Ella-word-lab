@@ -15,6 +15,19 @@ function makeSense(s={}){
  let definition=clean(s.definition,500);if(!definition)return null;
  return {id:isUUID(s.id)?s.id:uuid(),pos:clean(s.pos,36)||'word',definition,zh:clean(s.zh,160),examples:list(s.examples,6,400),distractors:list(s.distractors,5,500).filter(x=>norm(x)!==norm(definition)),blanks:(Array.isArray(s.blanks)?s.blanks:[]).map(blank).filter(Boolean).slice(0,4)};
 }
+// Complete legacy AI examples without overwriting the original entry or consuming API quota.
+function targetForms(word){let w=norm(word),forms=[w];if(!w||w.includes(' ')||w.includes('-'))return forms;
+ forms.push(w+'s',w+'es',w+'ed',w+'ing');if(w.endsWith('e'))forms.push(w+'d',w.slice(0,-1)+'ing');
+ if(/[^aeiou]y$/.test(w))forms.push(w.slice(0,-1)+'ies',w.slice(0,-1)+'ied');
+ if(/[^aeiou][aeiou][^aeiouwxy]$/.test(w))forms.push(w+w.at(-1)+'ed',w+w.at(-1)+'ing');return uniq(forms)}
+function completeExamples(word,s){let forms=targetForms(word),gaps=/_{2,}/g;
+ const sameTemplate=x=>norm(String(x).replace(/_{2,}/g,'____'));
+ const targetFor=q=>q?.options?.find(o=>o.correct&&forms.includes(norm(o.text)))?.text;
+ const fill=(text,replacement)=>text.replace(gaps,(match,at)=>!text.slice(0,at).trim()?replacement.charAt(0).toUpperCase()+replacement.slice(1):replacement);
+ let examples=(Array.isArray(s.examples)?s.examples:[]).flatMap(x=>{if(typeof x!=='string'||!x.trim())return [];let matches=x.match(gaps)||[];if(!matches.length)return [x];if(matches.length!==1)return [];let known=(s.blanks||[]).find(q=>sameTemplate(q.sentence)===sameTemplate(x));return [fill(x,targetFor(known)||word)];});
+ if(!examples.length&&Array.isArray(s.examples)&&s.examples.length)for(let q of s.blanks||[]){let target=targetFor(q);if(target&&(q.sentence.match(gaps)||[]).length===1)examples.push(fill(q.sentence,target));if(examples.length>=3)break}
+ return uniq(examples,norm).slice(0,6);
+}
 function makeWord(w={}){
  let key=norm(w.word||w.key);if(!wordOK(key))return null;
  const contexts=uniq((Array.isArray(w.contexts)?w.contexts:[]).map(x=>({text:clean(x?.text,500),source:clean(x?.source,100)})).filter(x=>x.text||x.source),x=>norm(x.text)+'|'+norm(x.source)).slice(-15);
@@ -27,15 +40,20 @@ function sanitize(e){
  let b={id:e.id,type:e.type,at:e.at};
  if(e.type==='entry'){let w=makeWord(e.word);if(!w)return null;return {...b,word:w}}
  if(e.type==='status'&&wordOK(e.key)&&['active','mastered','deleted'].includes(e.status))return {...b,key:norm(e.key),status:e.status};
- if(e.type==='review'&&wordOK(e.key)&&isUUID(e.sense)&&MODES.includes(e.mode)&&['correct','assisted','wrong'].includes(e.result))return {...b,key:norm(e.key),sense:e.sense,mode:e.mode,result:e.result,hint:!!e.hint,seconds:Math.max(0,Math.min(600,Number(e.seconds)||0)),day:/^\d{4}-\d\d-\d\d$/.test(e.day||'')?e.day:day(e.at)};
+ if(e.type==='review'&&wordOK(e.key)&&isUUID(e.sense)&&MODES.includes(e.mode)&&['correct','assisted','wrong'].includes(e.result))return {...b,key:norm(e.key),sense:e.sense,mode:e.mode,result:e.result,hint:!!e.hint,seconds:Math.max(0,Math.min(600,Number(e.seconds)||0)),day:/^\d{4}-\d\d-\d\d$/.test(e.day||'')?e.day:day(e.at),...(isUUID(e.session)?{session:e.session}:{})};
  if(e.type==='settings')return {...b,target:Math.max(5,Math.min(60,Math.round(Number(e.target)||15))),newLimit:Math.max(0,Math.min(20,Math.round(Number.isFinite(Number(e.newLimit))?Number(e.newLimit):5)))};
  return null
 }
 function merge(...logs){const m=new Map();for(const a of logs)for(const e of a||[]){let v=sanitize(e);if(v&&!m.has(v.id))m.set(v.id,v)}return [...m.values()].sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id))}
 const day=t=>{let d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 function defaultProg(){return {attempts:0,correct:0,streak:0,due:0,seen:0,last:0,modeCounts:{},wrong:0,assisted:0}}
-function calcProgress(attempts){const p=defaultProg();for(let e of attempts){p.attempts++;p.seen=e.at;p.last=e.at;if(e.result==='correct'){p.correct++;p.streak++;p.modeCounts[e.mode]=(p.modeCounts[e.mode]||0)+1;p.due=e.at+[1,3,7,14,30,60][Math.min(5,p.streak-1)]*DAY}else{p.streak=0;p[e.result]++;p.due=e.at+10*MIN}}return p}
-function derive(log){const entries=new Map(),statuses=new Map(),reviews=new Map(),attempts=[],settings={target:15,newLimit:5};const cleanLog=merge(log);for(let e of cleanLog){if(e.type==='entry')entries.set(e.word.key,e.word);if(e.type==='status')statuses.set(e.key,e.status);if(e.type==='settings'){settings.target=e.target;settings.newLimit=e.newLimit}if(e.type==='review'){let k=e.key+'|'+e.sense;let a=reviews.get(k)||[];a.push(e);reviews.set(k,a);attempts.push(e)}}const records=[...entries.values()].map(w=>({...w,status:statuses.get(w.key)||'active',senses:w.senses.map(s=>({...s,progress:calcProgress(reviews.get(w.key+'|'+s.id)||[])}))}));return {records,words:records.filter(w=>w.status!=='deleted'),attempts,settings,events:cleanLog}}
+function calcProgress(attempts){const p=defaultProg();let group=[];
+ function finish(){if(!group.length)return;let last=group.at(-1);if(group.every(e=>e.result==='correct')){p.streak++;p.due=last.at+[1,3,7,14,30,60][Math.min(5,p.streak-1)]*DAY}else{p.streak=0;p.due=last.at+10*MIN}group=[]}
+ for(let e of attempts){p.attempts++;p.seen=e.at;p.last=e.at;if(e.result==='correct'){p.correct++;p.modeCounts[e.mode]=(p.modeCounts[e.mode]||0)+1}else p[e.result]++;
+  // Legacy daily or individual reviews have no session: each keeps its original schedule. A complete study session advances at most once per meaning.
+  if(group.length&&(!e.session||e.session!==group[0].session))finish();group.push(e);if(!e.session)finish();}
+ finish();return p} 
+function derive(log){const entries=new Map(),statuses=new Map(),reviews=new Map(),attempts=[],settings={target:15,newLimit:5};const cleanLog=merge(log);for(let e of cleanLog){if(e.type==='entry')entries.set(e.word.key,e.word);if(e.type==='status')statuses.set(e.key,e.status);if(e.type==='settings'){settings.target=e.target;settings.newLimit=e.newLimit}if(e.type==='review'){let k=e.key+'|'+e.sense;let a=reviews.get(k)||[];a.push(e);reviews.set(k,a);attempts.push(e)}}const records=[...entries.values()].map(w=>({...w,status:statuses.get(w.key)||'active',senses:w.senses.map(s=>({...s,examples:completeExamples(w.word,s),progress:calcProgress(reviews.get(w.key+'|'+s.id)||[])}))}));return {records,words:records.filter(w=>w.status!=='deleted'),attempts,settings,events:cleanLog}}
 function altDefinitions(w,s,words,context=false){let valid=new Set((context?[s]:w.senses).map(x=>norm(x.definition)));return uniq([...s.distractors,...(context?w.senses.filter(x=>x.id!==s.id).map(x=>x.definition):[]),...words.filter(x=>x.key!==w.key).flatMap(x=>x.senses.map(v=>v.definition))].filter(x=>!valid.has(norm(x))),norm)}
 function availableModes(w,s,words){const modes=[...(altDefinitions(w,s,words).length?['recognition']:[]),'recall'];if(s.examples.length&&altDefinitions(w,s,words,true).length>=1)modes.push('context');if(s.blanks.length)modes.push('blank');return modes}
 function mastery(w,s,words){return s.progress.streak>=3&&availableModes(w,s,words).every(m=>(s.progress.modeCounts[m]||0)>0)}
@@ -53,6 +71,6 @@ function fromDictionary(word,data){if(!Array.isArray(data))return null;let sense
  return makeWord({word,senses,phonetic,source:'Free Dictionary API',attribution:['Free Dictionary API (dictionaryapi.dev)',...uniq(attributions)].join(' · ')})
 }
 function maskWord(s,word){let x=String(word||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return x?String(s||'').replace(new RegExp('\\b'+x+'\\b','gi'),'_____'):String(s||'')}
-root.WordLab={DAY,MIN,MODES,clean,norm,wordOK,uuid,isUUID,uniq,shuffle,makeSense,makeWord,event,sanitize,merge,derive,day,mastery,wordMastered,availableModes,getDue,dailyQueue,question,correctAnswer,fromDictionary,maskWord};
+root.WordLab={DAY,MIN,MODES,clean,norm,wordOK,uuid,isUUID,uniq,shuffle,makeSense,makeWord,completeExamples,event,sanitize,merge,derive,day,mastery,wordMastered,availableModes,getDue,dailyQueue,question,correctAnswer,fromDictionary,maskWord};
 if(typeof module!=='undefined')module.exports=root.WordLab;
 })(globalThis);
